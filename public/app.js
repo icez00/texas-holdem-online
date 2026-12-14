@@ -24,6 +24,7 @@ const el = {
   roomInput: $('room-input'),
   blindsSelect: $('blinds-select'),
   stackSelect: $('stack-select'),
+  timeoutSelect: $('timeout-select'),
   btnJoin: $('btn-join'),
   btnCreate: $('btn-create'),
   lobbyError: $('lobby-error'),
@@ -110,6 +111,7 @@ let currentRtt = null;
 let intentionalClose = false;
 let actionCounter = 0;
 let pendingRaiseValue = null;
+let lastActionBarKey = '';
 
 function tokenKey(room) { return `holdem_token_${room}`; }
 function saveRoomToken(room, token) {
@@ -178,6 +180,7 @@ function connectSocket() {
         autoCreate: Boolean(session.autoCreate),
         smallBlind: session.smallBlind,
         startingStack: session.startingStack,
+        turnTimeoutMs: session.turnTimeoutMs,
       });
     }
 
@@ -350,7 +353,8 @@ function render() {
   if (!st) return;
 
   el.roomCode.textContent = st.roomCode;
-  el.blindsPill.textContent = `盲注 ${st.config.smallBlind}/${st.config.bigBlind}`;
+  const tmText = st.config.turnTimeoutMs > 0 ? `${Math.round(st.config.turnTimeoutMs / 1000)}s` : '不限时';
+  el.blindsPill.textContent = `盲注 ${st.config.smallBlind}/${st.config.bigBlind} · ${tmText}`;
   el.streetLabel.textContent = STREET_CN[st.street] || st.street;
   el.handLabel.textContent = `第 ${st.handNumber} 手`;
   el.potTotal.textContent = st.pot;
@@ -414,7 +418,12 @@ function render() {
     if (!s.connected) badges.push('<span class="badge off">离线</span>');
 
     const revHand = st.lastShowdown?.revealed?.[s.id]?.handName;
-    const actionLabel = revHand ? `亮牌：${revHand}` : (s.lastAction || (s.seat === st.turnSeat ? '思考中…' : ''));
+    const turnSec = s.seat === st.turnSeat && st.turnTotalMs > 0 ? Math.ceil(st.turnRemainingMs / 1000) : 0;
+    const actionLabel = revHand
+      ? `亮牌：${revHand}`
+      : s.seat === st.turnSeat
+        ? (turnSec > 0 ? `思考中 ${turnSec}s` : '思考中…')
+        : (s.lastAction || '');
 
     card.innerHTML = `
       <div class="seat-head">
@@ -470,27 +479,43 @@ function sendPokerAction(action, amount) {
   sendMsg({ type: 'action', action, amount, actionId });
 }
 
+function updateMyTurnTimer(st) {
+  const pill = document.getElementById('my-turn-timer');
+  if (!pill || !st) return;
+  if (st.turnTotalMs > 0 && st.turnRemainingMs > 0) {
+    const sec = Math.ceil(st.turnRemainingMs / 1000);
+    pill.textContent = `轮到你 · ${sec}s`;
+    pill.classList.toggle('urgent', sec <= 15);
+  } else {
+    pill.textContent = '轮到你 · 不限时';
+    pill.classList.remove('urgent');
+  }
+}
+
 function renderActionBar(st, me) {
-  el.actionBar.innerHTML = '';
   const isHost = st.hostId === st.selfId;
 
   // Between hands: waiting or showdown
   if (st.street === 'waiting' || st.street === 'showdown') {
+    lastActionBarKey = '';
+    el.actionBar.innerHTML = '';
+    const row = document.createElement('div');
+    row.className = 'action-main-row';
     const eligibleCount = st.seats.filter(s => s && s.chips > 0).length;
 
     if (me && me.chips < st.config.startingStack) {
       const btnRebuy = makeBtn(`补码至 ${st.config.startingStack}`, 'warn', () => {
         sendMsg({ type: 'rebuy', amount: st.config.startingStack });
       });
-      el.actionBar.appendChild(btnRebuy);
+      row.appendChild(btnRebuy);
     }
 
     if (isHost) {
       if (st.seats.filter(Boolean).length < 9) {
-        el.actionBar.appendChild(makeBtn('+ 陪练Bot', '', () => sendMsg({ type: 'add_bot' })));
+        row.appendChild(makeBtn('+ 陪练Bot', '', () => sendMsg({ type: 'add_bot' })));
       }
       if (st.seats.some(s => s && s.isBot)) {
-        el.actionBar.appendChild(makeBtn('- 移除Bot', '', () => sendMsg({ type: 'remove_bot' })));
+        row.appendChild(makeBtn('- 移除Bot', '', () => sendMsg({ type: 'remove_bot' })));
       }
       const startBtn = makeBtn(
         st.street === 'showdown' ? '立即开下一手' : '开始发牌',
@@ -501,19 +526,22 @@ function renderActionBar(st, me) {
         startBtn.disabled = true;
         startBtn.title = '至少需要 2 名玩家（可先点 + 陪练Bot）';
       }
-      el.actionBar.appendChild(startBtn);
+      row.appendChild(startBtn);
     } else {
       const span = document.createElement('span');
       span.className = 'wait-hint';
       span.textContent = eligibleCount < 2 ? '等待更多朋友加入…' : '等待房主开始下一手…';
-      el.actionBar.appendChild(span);
+      row.appendChild(span);
     }
+    el.actionBar.appendChild(row);
     return;
   }
 
   // Active betting street
   const legal = st.legalActions;
   if (!legal) {
+    lastActionBarKey = '';
+    el.actionBar.innerHTML = '';
     const turnPlayer = st.turnSeat >= 0 ? st.seats[st.turnSeat] : null;
     const span = document.createElement('span');
     span.className = 'wait-hint';
@@ -525,65 +553,138 @@ function renderActionBar(st, me) {
     return;
   }
 
-  // Player's turn!
-  el.actionBar.appendChild(makeBtn('弃牌 (F)', 'danger', () => sendPokerAction('fold')));
+  const key = `turn:${st.handNumber}:${st.street}:${st.turnSeat}:${st.currentBet}:${legal.callAmount}:${legal.canRaise}:${legal.minRaiseTo}:${legal.maxRaiseTo}:${me?.chips}`;
+  if (key === lastActionBarKey && el.actionBar.childElementCount > 0) {
+    updateMyTurnTimer(st);
+    return;
+  }
+  lastActionBarKey = key;
+  el.actionBar.innerHTML = '';
+
+  const mainRow = document.createElement('div');
+  mainRow.className = 'action-main-row';
+
+  const timerPill = document.createElement('span');
+  timerPill.id = 'my-turn-timer';
+  timerPill.className = 'turn-timer-pill';
+  mainRow.appendChild(timerPill);
+
+  mainRow.appendChild(makeBtn('弃牌 (F)', 'danger', () => sendPokerAction('fold')));
 
   if (legal.canCheck) {
-    el.actionBar.appendChild(makeBtn('过牌 (C)', 'primary', () => sendPokerAction('check')));
+    mainRow.appendChild(makeBtn('过牌 (C)', 'primary', () => sendPokerAction('check')));
   } else if (legal.canCall) {
     const label = legal.callAmount >= (me?.chips || 0) ? `跟注全下 ${legal.callAmount} (C)` : `跟注 ${legal.callAmount} (C)`;
-    el.actionBar.appendChild(makeBtn(label, 'primary', () => sendPokerAction('call')));
+    mainRow.appendChild(makeBtn(label, 'primary', () => sendPokerAction('call')));
   }
 
+  let raiseBtn = null;
+  let minR = 0;
+  let maxR = 0;
   if (legal.canRaise) {
-    const group = document.createElement('div');
-    group.className = 'raise-group';
-
-    const minR = legal.minRaiseTo;
-    const maxR = legal.maxRaiseTo;
+    minR = legal.minRaiseTo;
+    maxR = legal.maxRaiseTo;
     let val = pendingRaiseValue;
     if (!Number.isFinite(val) || val < minR || val > maxR) val = minR;
     pendingRaiseValue = val;
 
+    raiseBtn = makeBtn(val >= maxR ? `全下 ${maxR}` : `加注到 ${val}`, 'warn', () => {
+      const target = Math.max(minR, Math.min(maxR, Math.floor(pendingRaiseValue || minR)));
+      sendPokerAction(target >= maxR ? 'allin' : 'raise', target);
+    });
+    mainRow.appendChild(raiseBtn);
+  }
+
+  el.actionBar.appendChild(mainRow);
+  updateMyTurnTimer(st);
+
+  if (legal.canRaise) {
+    const panel = document.createElement('div');
+    panel.className = 'raise-panel';
+
+    const presetsRow = document.createElement('div');
+    presetsRow.className = 'raise-presets';
+
+    const sliderRow = document.createElement('div');
+    sliderRow.className = 'raise-slider-row';
+
+    const stepUnit = Math.max(1, st.config.bigBlind);
+    const minusBtn = document.createElement('button');
+    minusBtn.type = 'button';
+    minusBtn.className = 'step-btn';
+    minusBtn.textContent = '−';
+
+    const numInput = document.createElement('input');
+    numInput.type = 'number';
+    numInput.className = 'raise-num';
+    numInput.inputMode = 'numeric';
+    numInput.min = String(minR);
+    numInput.max = String(maxR);
+    numInput.value = String(pendingRaiseValue);
+
+    const plusBtn = document.createElement('button');
+    plusBtn.type = 'button';
+    plusBtn.className = 'step-btn';
+    plusBtn.textContent = '+';
+
     const slider = document.createElement('input');
     slider.type = 'range';
+    slider.className = 'raise-slider';
     slider.min = String(minR);
     slider.max = String(maxR);
     slider.step = String(Math.max(1, Math.min(st.config.smallBlind, maxR - minR || 1)));
-    slider.value = String(val);
+    slider.value = String(pendingRaiseValue);
 
-    const raiseBtn = makeBtn(val >= maxR ? `全下 ${maxR}` : `加注到 ${val}`, 'warn', () => {
-      const target = Number(slider.value);
-      sendPokerAction(target >= maxR ? 'allin' : 'raise', target);
-    });
-
-    const syncVal = next => {
-      const clamped = Math.max(minR, Math.min(maxR, Math.floor(next)));
-      pendingRaiseValue = clamped;
-      slider.value = String(clamped);
-      raiseBtn.textContent = clamped >= maxR ? `全下 ${maxR}` : `加注到 ${clamped}`;
-    };
-
-    slider.addEventListener('input', () => syncVal(Number(slider.value)));
-
-    const presets = [
+    const potRef = Math.max(legal.pot, st.config.bigBlind);
+    const presetDefs = [
       ['最小', minR],
-      ['1/2池', Math.max(minR, Math.floor(legal.currentBet + Math.max(legal.pot, st.config.bigBlind) * 0.5))],
-      ['底池', Math.max(minR, Math.floor(legal.currentBet + Math.max(legal.pot, st.config.bigBlind)))],
+      ['1/2池', Math.max(minR, Math.min(maxR, Math.round(legal.currentBet + potRef * 0.5)))],
+      ['2/3池', Math.max(minR, Math.min(maxR, Math.round(legal.currentBet + potRef * 0.67)))],
+      ['底池', Math.max(minR, Math.min(maxR, Math.round(legal.currentBet + potRef)))],
+      ['2x池', Math.max(minR, Math.min(maxR, Math.round(legal.currentBet + potRef * 2)))],
       ['全下', maxR],
     ];
-    for (const [label, target] of presets) {
+    const presetBtns = [];
+
+    const syncVal = (next, { fromInput = false } = {}) => {
+      const clamped = Math.max(minR, Math.min(maxR, Math.floor(Number(next) || minR)));
+      pendingRaiseValue = clamped;
+      slider.value = String(clamped);
+      if (!fromInput) numInput.value = String(clamped);
+      if (raiseBtn) raiseBtn.textContent = clamped >= maxR ? `全下 ${maxR}` : `加注到 ${clamped}`;
+      for (const item of presetBtns) item.btn.classList.toggle('active', item.target === clamped);
+    };
+
+    for (const [label, target] of presetDefs) {
       const qb = document.createElement('button');
       qb.type = 'button';
       qb.className = 'quick-bet';
       qb.textContent = label;
       qb.addEventListener('click', () => syncVal(target));
-      group.appendChild(qb);
+      presetsRow.appendChild(qb);
+      presetBtns.push({ btn: qb, target });
     }
 
-    group.appendChild(slider);
-    group.appendChild(raiseBtn);
-    el.actionBar.appendChild(group);
+    minusBtn.addEventListener('click', () => syncVal(pendingRaiseValue - stepUnit));
+    plusBtn.addEventListener('click', () => syncVal(pendingRaiseValue + stepUnit));
+    slider.addEventListener('input', () => syncVal(slider.value));
+    numInput.addEventListener('input', () => {
+      const raw = Number(numInput.value);
+      if (Number.isFinite(raw) && raw > 0) syncVal(raw, { fromInput: true });
+    });
+    numInput.addEventListener('blur', () => syncVal(numInput.value));
+    numInput.addEventListener('keydown', e => {
+      if (e.key === 'Enter') {
+        e.preventDefault();
+        syncVal(numInput.value);
+        raiseBtn?.click();
+      }
+    });
+
+    syncVal(pendingRaiseValue);
+    sliderRow.append(minusBtn, numInput, plusBtn, slider);
+    panel.append(presetsRow, sliderRow);
+    el.actionBar.appendChild(panel);
   }
 }
 
@@ -614,15 +715,24 @@ function renderSideLists(st) {
   el.chatList.scrollTop = el.chatList.scrollHeight;
 }
 
-// Smooth local turn-bar countdown tick between server pushes
+// Smooth local turn-bar & seconds countdown tick between server pushes
 setInterval(() => {
-  if (!gameState || gameState.turnSeat === -1 || !gameState.turnRemainingMs) return;
+  if (!gameState || gameState.turnSeat === -1 || !gameState.turnTotalMs || !gameState.turnRemainingMs) return;
   gameState.turnRemainingMs = Math.max(0, gameState.turnRemainingMs - 500);
-  const fill = el.seatsGrid.querySelector('.seat-card.is-turn .turn-bar-fill');
-  if (fill && gameState.turnTotalMs > 0) {
-    const pct = Math.max(0, Math.min(100, (gameState.turnRemainingMs / gameState.turnTotalMs) * 100));
-    fill.style.width = `${pct.toFixed(1)}%`;
+  const sec = Math.ceil(gameState.turnRemainingMs / 1000);
+  const turnCard = el.seatsGrid.querySelector('.seat-card.is-turn');
+  if (turnCard) {
+    const fill = turnCard.querySelector('.turn-bar-fill');
+    if (fill) {
+      const pct = Math.max(0, Math.min(100, (gameState.turnRemainingMs / gameState.turnTotalMs) * 100));
+      fill.style.width = `${pct.toFixed(1)}%`;
+    }
+    const act = turnCard.querySelector('.seat-action');
+    if (act && act.textContent.startsWith('思考中')) {
+      act.textContent = `思考中 ${sec}s`;
+    }
   }
+  updateMyTurnTimer(gameState);
 }, 500);
 
 // Lobby events
@@ -659,11 +769,13 @@ el.btnJoin.addEventListener('click', () => {
 });
 
 el.btnCreate.addEventListener('click', () => {
+  const timeoutSec = Number(el.timeoutSelect.value);
   startSession({
     roomCode: '',
     create: true,
     smallBlind: Number(el.blindsSelect.value) || 10,
     startingStack: Number(el.stackSelect.value) || 1000,
+    turnTimeoutMs: timeoutSec === 0 ? 0 : (timeoutSec || 90) * 1000,
   });
 });
 

@@ -11,12 +11,14 @@ export const STREETS = ['waiting', 'preflop', 'flop', 'turn', 'river', 'showdown
 export class PokerTable {
   constructor(roomCode, options = {}) {
     this.roomCode = roomCode;
+    const rawTurnMs = options.turnTimeoutMs;
+    const turnTimeoutMs = rawTurnMs === 0 ? 0 : Math.max(15000, Math.floor(rawTurnMs ?? 90000));
     this.config = {
       smallBlind: Math.max(1, Math.floor(options.smallBlind ?? 10)),
       bigBlind: Math.max(2, Math.floor(options.bigBlind ?? 20)),
       startingStack: Math.max(100, Math.floor(options.startingStack ?? 1000)),
-      turnTimeoutMs: Math.max(10000, Math.floor(options.turnTimeoutMs ?? 35000)),
-      disconnectedTimeoutMs: Math.max(5000, Math.floor(options.disconnectedTimeoutMs ?? 12000)),
+      turnTimeoutMs,
+      disconnectedTimeoutMs: Math.max(10000, Math.floor(options.disconnectedTimeoutMs ?? 30000)),
       showdownDelayMs: Math.max(2000, Math.floor(options.showdownDelayMs ?? 5500)),
     };
     this.rng = options.rng || Math.random;
@@ -80,6 +82,9 @@ export class PokerTable {
         existing.connected = true;
         existing.disconnectedAt = 0;
         if (name && name.trim()) existing.name = name.trim().slice(0, 14);
+        if (this.turnSeat === existing.seat && this.isBettingStreet()) {
+          this.setTurn(existing.seat);
+        }
         this.addLog(`${existing.name} 重连回到座位 ${existing.seat + 1}`);
         this.touch();
         return { player: existing, reconnected: true };
@@ -137,7 +142,7 @@ export class PokerTable {
     // If it's currently their turn, shorten deadline so the table doesn't stall
     if (this.turnSeat === p.seat && this.isBettingStreet()) {
       const shortened = Date.now() + this.config.disconnectedTimeoutMs;
-      if (shortened < this.turnDeadline) this.turnDeadline = shortened;
+      if (!this.turnDeadline || shortened < this.turnDeadline) this.turnDeadline = shortened;
     }
     this.addLog(`${p.name} 暂时掉线（保留座位）`);
     this.touch();
@@ -369,7 +374,7 @@ export class PokerTable {
     }
     const p = this.players.get(this.seats[seat]);
     const ms = p && !p.connected ? this.config.disconnectedTimeoutMs : this.config.turnTimeoutMs;
-    this.turnDeadline = Date.now() + ms;
+    this.turnDeadline = ms > 0 ? Date.now() + ms : 0;
   }
 
   getLegalActions(playerId) {

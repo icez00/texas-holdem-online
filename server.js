@@ -182,6 +182,7 @@ export function createPokerServer(options = {}) {
                 smallBlind: Number(msg.smallBlind) || 10,
                 bigBlind: (Number(msg.smallBlind) || 10) * 2,
                 startingStack: Number(msg.startingStack) || 1000,
+                turnTimeoutMs: msg.turnTimeoutMs === 0 ? 0 : (Number(msg.turnTimeoutMs) || 90000),
               }
             : {};
 
