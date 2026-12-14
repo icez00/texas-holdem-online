@@ -1,30 +1,38 @@
+---
+title: Texas Holdem Online
+emoji: ♠️
+colorFrom: green
+colorTo: gray
+sdk: docker
+app_port: 7860
+---
+
 # 轻量线上德州扑克 (Texas Hold'em Online)
 
 零外部依赖（纯 Node.js + 原生 HTML/CSS/JS），极简画面、低流量、专注网络稳定性的朋友联机德州扑克。
 
-## 免服务器云端部署（获得永久固定 HTTPS/WSS 链接）
+## Hugging Face Spaces 免费免绑卡部署步骤
 
-### 方式一：Render（完全免费、无需绑卡）
-1. 在 GitHub 新建一个空仓库（例如 `texas-holdem-online`），在本目录推送代码：
+1. 注册并登录 https://huggingface.co （无需绑定信用卡）。
+2. 打开 https://huggingface.co/new-space 新建一个 Space：
+   - **Space name**：例如 `texas-holdem`
+   - **Select the Space SDK**：选 **Docker** → 模板选 **Blank**
+   - **Space hardware**：默认 **CPU basic · 2 vCPU · 16 GB · FREE**
+   - 权限选 **Public**（选 Public 朋友点链接免登录即可直接玩）→ 点击 **Create Space**。
+3. 把本目录代码推送到新建的 Space（把 `<用户名>` 和 `<Space名>` 换成你自己的）：
    ```powershell
-   git remote add origin https://github.com/<你的用户名>/texas-holdem-online.git
-   git push -u origin main
+   cd c:\Users\DELL\.opengame\workspace\texas-holdem-online
+   git remote add hf https://huggingface.co/spaces/<用户名>/<Space名>
+   git push -f hf main
    ```
-2. 打开 https://render.com 用 GitHub 登录。
-3. 点击 **New +** → **Blueprint**（或 **Web Service**），选中刚推送的 `texas-holdem-online` 仓库。
-   - 若选 **Blueprint**：会自动读取项目里的 `render.yaml`，直接点 **Apply** 即可。
-   - 若选 **Web Service**：Runtime 选 `Node`，Build Command 留空，Start Command 填 `node server.js`，Instance Type 选 `Free`，Health Check Path 填 `/health`，点 **Create Web Service**。
-4. 约 1 分钟后即可获得永久公网链接 `https://xxxx.onrender.com`，发给朋友即可直接联机。
-   - *说明*：Render 免费实例在**全员离开 15 分钟后**会自动休眠，下次有人打开时需等待约 20–40 秒冷启动唤醒；一旦进入房间打牌，客户端 6 秒心跳保活不会休眠。
-
-### 方式二：Zeabur（亚洲节点，国内朋友延迟更低）
-1. 同样先将本目录推送到 GitHub。
-2. 打开 https://zeabur.com 用 GitHub 登录 → 新建项目 → 选择香港/东京/新加坡区域 → **Deploy New Service** → **Git** 选择你的仓库。
-3. Zeabur 会自动识别 `Dockerfile` 或 `package.json` 并启动服务，在 **Networking** 里点 **Generate Domain** 即可生成固定 `https://xxxx.zeabur.app` 域名。
+   *(若提示输入密码，在 https://huggingface.co/settings/tokens 生成一个 **Write** 权限的 Access Token 粘贴即可；也可以直接在网页 **Files → Add file → Upload files** 上传文件。)*
+4. 等待约 **30–60 秒**构建变为 **Running** 后，即可直接访问全屏独立网址：
+   `https://<用户名>-<Space名>.hf.space`
+   点击顶部 **复制链接** 发给朋友即可联机（自带 HTTPS 与 WSS，手机电脑直接打开）。
 
 ## 本地运行与测试
 ```powershell
-npm start          # 启动服务，默认 http://localhost:3456
-npm test           # 运行核心规则单元测试
+npm start             # 启动本地服务，默认 http://localhost:3456
+npm test              # 运行核心规则单元测试
 node test/e2e-ws.mjs  # 运行真实 WebSocket 联机与断线重连测试
 ```
