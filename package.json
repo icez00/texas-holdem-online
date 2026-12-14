@@ -1,0 +1,13 @@
+{
+  "name": "texas-holdem-online",
+  "version": "1.0.0",
+  "description": "Lightweight, network-resilient online multiplayer Texas Hold'em",
+  "type": "module",
+  "scripts": {
+    "start": "node server.js",
+    "test": "node test/run-tests.mjs"
+  },
+  "engines": {
+    "node": ">=18.0.0"
+  }
+}

@@ -1,0 +1,143 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+  <title>轻量线上德州扑克</title>
+  <link rel="stylesheet" href="/style.css">
+</head>
+<body>
+  <div id="toast" class="toast" hidden></div>
+
+  <!-- Lobby View -->
+  <main id="lobby" class="lobby">
+    <section class="panel">
+      <h1>线上德州扑克</h1>
+      <p class="subtitle">极简轻量 · 断线重连 · 朋友开房直玩</p>
+
+      <label class="field">
+        <span>你的昵称</span>
+        <input id="nick-input" type="text" maxlength="14" placeholder="例如：小王" autocomplete="off">
+      </label>
+
+      <div class="tabs">
+        <button id="tab-join" class="tab active" type="button">加入房间</button>
+        <button id="tab-create" class="tab" type="button">新建房间</button>
+      </div>
+
+      <div id="join-box" class="tab-body">
+        <label class="field">
+          <span>房间号</span>
+          <input id="room-input" type="text" maxlength="8" placeholder="输入4位房间号，如 AB12" autocomplete="off">
+        </label>
+        <button id="btn-join" class="btn primary full" type="button">进入牌桌</button>
+      </div>
+
+      <div id="create-box" class="tab-body" hidden>
+        <div class="row-2">
+          <label class="field">
+            <span>盲注 (SB/BB)</span>
+            <select id="blinds-select">
+              <option value="5">5 / 10</option>
+              <option value="10" selected>10 / 20</option>
+              <option value="25">25 / 50</option>
+              <option value="50">50 / 100</option>
+            </select>
+          </label>
+          <label class="field">
+            <span>初始筹码</span>
+            <select id="stack-select">
+              <option value="500">500</option>
+              <option value="1000" selected>1000</option>
+              <option value="2000">2000</option>
+              <option value="5000">5000</option>
+            </select>
+          </label>
+        </div>
+        <button id="btn-create" class="btn primary full" type="button">创建并入座</button>
+      </div>
+
+      <p id="lobby-error" class="error-text" hidden></p>
+    </section>
+  </main>
+
+  <!-- Table View -->
+  <div id="table-view" class="app" hidden>
+    <header class="topbar">
+      <div class="top-left">
+        <span class="room-pill">房间 <strong id="room-code">----</strong></span>
+        <button id="btn-copy" class="btn small" type="button">复制链接</button>
+        <span id="blinds-pill" class="muted-pill">盲注 10/20</span>
+      </div>
+      <div class="top-right">
+        <span id="net-pill" class="net-pill ok"><i class="dot"></i><span id="net-text">已连接</span></span>
+        <button id="btn-sound" class="btn small" type="button" title="音效开关">🔊</button>
+        <button id="btn-log-toggle" class="btn small" type="button">记录</button>
+        <button id="btn-leave" class="btn small danger-outline" type="button">离开</button>
+      </div>
+    </header>
+
+    <div id="reconnect-bar" class="reconnect-bar" hidden>
+      网络波动，正在自动重连并恢复牌局状态…
+    </div>
+
+    <div class="workspace">
+      <section class="table-area">
+        <!-- Opponent & player seats -->
+        <div id="seats-grid" class="seats-grid"></div>
+
+        <!-- Felt Board -->
+        <div class="board">
+          <div class="board-meta">
+            <span id="street-label" class="street-tag">等待开局</span>
+            <span id="hand-label" class="hand-num">第 0 手</span>
+          </div>
+
+          <div id="community" class="community"></div>
+
+          <div class="pot-wrap">
+            <span class="pot-main">底池 <strong id="pot-total">0</strong></span>
+            <span id="side-pots" class="side-pots"></span>
+          </div>
+
+          <div id="showdown-banner" class="showdown-banner" hidden></div>
+        </div>
+      </section>
+
+      <!-- Collapsible Log & Chat Sidebar -->
+      <aside id="side-drawer" class="side-drawer">
+        <div class="side-section">
+          <h3>牌局记录</h3>
+          <ul id="log-list" class="log-list"></ul>
+        </div>
+        <div class="side-section chat-section">
+          <h3>快捷聊天</h3>
+          <ul id="chat-list" class="chat-list"></ul>
+          <form id="chat-form" class="chat-form">
+            <input id="chat-input" type="text" maxlength="100" placeholder="发一句…" autocomplete="off">
+            <button class="btn small" type="submit">发</button>
+          </form>
+        </div>
+      </aside>
+    </div>
+
+    <!-- Bottom Self & Controls Dock -->
+    <footer class="dock">
+      <div class="self-summary">
+        <div id="self-cards" class="self-cards"></div>
+        <div class="self-info">
+          <div class="self-name-row">
+            <strong id="self-name">我</strong>
+            <span id="self-hand-hint" class="hand-hint"></span>
+          </div>
+          <div class="self-chips">筹码 <strong id="self-chips">0</strong></div>
+        </div>
+      </div>
+
+      <div id="action-bar" class="action-bar"></div>
+    </footer>
+  </div>
+
+  <script type="module" src="/app.js"></script>
+</body>
+</html>
